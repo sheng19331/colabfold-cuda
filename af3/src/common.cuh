@@ -303,6 +303,10 @@ inline void scratchFree(void* p) {
 // capture", rosettafold3 beside three other folding processes, 2026-10-31; alone the same fold is clean)
 // A --memory budget's reservation: the card's free memory beyond the budget, held as one allocation (memBudget)
 inline LF_TLS size_t MEM_BALLAST = 0;
+// ...and the --memory budget itself (0 where none was asked). foldFits() compares its analytic need with
+// min(budget, device total) rather than with measured free memory when a budget is given: the budget is
+// the card the user asks the fold to see, and leaving room for other processes is then their responsibility.
+inline LF_TLS size_t MEM_BUDGET = 0;
 // ...and what is kept spare beside a whole form: a fixed amount where a port sets one (AF3), the card's fractions where
 // it does not (AF2, ESMFold2) - an eighth of the card kept 5 GB spare on a 40 GB A100 and 12 on a 96 GB card, which at
 // 256 tokens declined three whole forms of under 1 GB together with 4 GB free (1.03x that fold)
@@ -354,6 +358,7 @@ inline void deviceMemInfo(size_t* f, size_t* t) {
 // beyond the budget is taken from the card at once, as one allocation nothing touches: the driver refuses past the
 // budget, the fold takes the paths and the retries of a card that size, and the total it reports is that card's.
 inline void memBudget(size_t bytes) {
+  MEM_BUDGET = bytes;
   size_t f, t; CK(cudaMemGetInfo(&f, &t));
   if (f <= bytes) return;     // (the card already has no more free than the budget)
   void* p = nullptr;

@@ -521,6 +521,10 @@ inline double familyFitTimes() {
 inline bool foldFits(int n, int C, bool stays16 = false, bool quiet = false) {
   size_t f, t; deviceMemInfo(&f, &t);
   for (auto& [name, slot] : SCRATCH) f += slot.second;
+  // An explicit --memory budget replaces measured free memory with the card the budget describes
+  // (min(budget, device total)); with no budget the basis is the measured free memory, as before.
+  const bool byBudget = MEM_BUDGET != 0;
+  const size_t basis = byBudget ? std::min(MEM_BUDGET, t + MEM_BALLAST) : f;
   const bool fusedTri = blockedFused(n, C) && !(C <= 256 && fp8Tensor());
   const double fam = familyFitTimes();
   double perPair = fam * C * 4 * std::max(stays16 ? (fusedTri ? PAIR16_FUSED_FIT_TIMES : PAIR16_FIT_TIMES) : 1.8,
@@ -530,13 +534,13 @@ inline bool foldFits(int n, int C, bool stays16 = false, bool quiet = false) {
   const double perToken = fam * MSA_FIT_BYTES * msaRows;
   const size_t keep = spareKept(t, 20) + FOLD_CACHE_BYTES;
   size_t need = (size_t)((double)n * n * perPair + n * perToken) + keep;
-  if (need <= f) return true;
+  if (need <= basis) return true;
   // (the longest n with perPair n^2 + perToken n within what is free)
-  const double room = f > keep ? (double)(f - keep) : 0;
+  const double room = basis > keep ? (double)(basis - keep) : 0;
   int most = (int)((std::sqrt(perToken * perToken + 4 * perPair * room) - perToken) / (2 * perPair));
   if (quiet) return false;
-  fprintf(stderr, "%d tokens do not fit this card: the fold needs ~%.1f GB of it and %.1f GB is free - it folds up to "
-          "~%d tokens\n", n, need / 1e9, f / 1e9, most);
+  fprintf(stderr, "%d tokens do not fit this card: the fold needs ~%.1f GB of it and %.1f GB %s - it folds up to "
+          "~%d tokens\n", n, need / 1e9, basis / 1e9, byBudget ? "is the --memory budget" : "is free", most);
   return false;
 }
 // Chai-1, Protenix-2 and Mol-1 read their whole alignment (makeTrunk), where foldFits counts 1,024 rows and shortPair
